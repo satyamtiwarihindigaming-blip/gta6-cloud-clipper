@@ -51,9 +51,17 @@ def find_target_video() -> tuple[str, str, str]:
     Returns (video_id, video_url, creator_name).
     """
     custom_url = os.getenv("CUSTOM_URL")
-    if custom_url and "v=" in custom_url:
-        vid_id = custom_url.split("v=")[1].split("&")[0]
-        return vid_id, custom_url, "Techno Gamerz"
+    if custom_url:
+        import re
+        patterns = [
+            r"(?:v=|\/live\/|\/watch\?v=|\/embed\/|youtu\.be\/)([a-zA-Z0-9_-]{11})"
+        ]
+        for p in patterns:
+            m = re.search(p, custom_url)
+            if m:
+                vid_id = m.group(1)
+                clean_url = f"https://www.youtube.com/watch?v={vid_id}"
+                return vid_id, clean_url, "GTA 6 Streamer"
 
     history = load_history()
     # Count clips per video

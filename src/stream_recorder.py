@@ -54,6 +54,10 @@ def record_slice_segment(stream_url: str, output_path: str, start_sec: float, du
         ("Fallback Single Format MP4 (Format 18)", [
             "--extractor-args", "youtube:player_client=ios,tv",
             "-f", "18/best[ext=mp4]/best"
+        ]),
+        ("Android & Web High-Compatibility Format 18", [
+            "--extractor-args", "youtube:player_client=android,web",
+            "-f", "18/best[ext=mp4]/best"
         ])
     ]
 
