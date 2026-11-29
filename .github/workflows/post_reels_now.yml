@@ -1,0 +1,23 @@
+name: Post Today's 3 Reels to Instagram Now
+
+on:
+  workflow_dispatch:
+
+jobs:
+  post-reels:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Publish 3 Reels to Instagram via Buffer
+        env:
+          BUFFER_TOKEN: ${{ secrets.BUFFER_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python src/post_manual_reels.py
