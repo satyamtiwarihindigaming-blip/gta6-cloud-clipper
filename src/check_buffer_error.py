@@ -4,27 +4,25 @@ import urllib.request
 
 BUFFER_GRAPHQL_URL = "https://api.buffer.com/graphql"
 
-def check_post(token: str, post_id: str):
+def check_channels(token: str):
     query = """
-    query GetPost($id: RecordID!) {
-      post(id: $id) {
+    query GetChannels {
+      account {
         id
-        status
-        channelService
-        error {
-          message
-        }
-        assets {
-          ... on VideoAsset {
-            url
-          }
+        email
+        channels {
+          id
+          service
+          name
+          displayName
+          isDisconnected
         }
       }
     }
     """
     req = urllib.request.Request(
         BUFFER_GRAPHQL_URL,
-        data=json.dumps({"query": query, "variables": {"id": post_id}}).encode("utf-8"),
+        data=json.dumps({"query": query}).encode("utf-8"),
         headers={
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json"
@@ -42,7 +40,7 @@ def main():
     if not token:
         print("No token")
         return
-    check_post(token, "6b0c3203ccd8867028fda96c")
+    check_channels(token)
 
 if __name__ == "__main__":
     main()
