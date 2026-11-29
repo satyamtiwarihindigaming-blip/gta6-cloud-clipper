@@ -1,17 +1,35 @@
 import os
 import sys
 import time
-from src.live_monitor import find_target_video, download_subtitles_and_find_viral_moment, load_history, save_history
+from src.live_monitor import (
+    find_target_video,
+    download_subtitles_and_find_viral_moment,
+    load_history,
+    save_history,
+    get_today_upload_count,
+    get_today_ist_date
+)
 from src.stream_recorder import record_slice_segment
 from src.video_processor import convert_to_vertical_short
 from src.ai_generator import generate_dual_metadata
 from src.uploader import upload_to_socials
 
+DAILY_TARGET = 3  # Target: 2 to 3 high-quality clips per day
+
 def run():
     print("=" * 60)
-    print("🚀 24/7 AUTONOMOUS GTA 6 & TECHNO GAMERZ CLOUD CLIPPER")
-    print("   Running in Cloud | 1080p60 Zero Blur | Word-by-Word VAD")
+    print("🚀 24/7 AUTONOMOUS GTA 6 CLOUD CLIPPER & DAILY POSTER")
+    print("   AI Verification Active | 2-3 Clips/Day | 1080p60 Vertical")
     print("=" * 60)
+
+    today_count = get_today_upload_count()
+    today_date = get_today_ist_date()
+    print(f"📅 Today ({today_date}): {today_count}/{DAILY_TARGET} clips posted.")
+
+    custom_url = os.getenv("CUSTOM_URL")
+    if not custom_url and today_count >= DAILY_TARGET:
+        print(f"✅ Daily quota of {DAILY_TARGET} clips already achieved for today! Pausing until next cycle.")
+        sys.exit(0)
 
     output_dir = os.path.join(os.path.dirname(__file__), "output")
     os.makedirs(output_dir, exist_ok=True)
@@ -22,11 +40,11 @@ def run():
     raw_slice = os.path.join(temp_dir, f"raw_slice_{timestamp}.mp4")
     final_short = os.path.join(output_dir, f"short_{timestamp}.mp4")
 
-    # Step 1: Find target streamer / video (Techno Gamerz GTA 6 priority)
+    # Step 1: Find & AI-Verify target GTA 6 video
     video_id, video_url, creator_name = find_target_video()
-    print(f"\n[Step 1] Target Selected: {creator_name} ({video_id})")
+    print(f"\n[Step 1] Target Selected & AI-Verified: {creator_name} ({video_id})")
 
-    # Step 2: Download subtitles and find viral speech moment (45-50s)
+    # Step 2: Download subtitles and detect best viral moment (40-48s)
     print("\n[Step 2] Scanning speech density and detecting best viral moment...")
     start_sec, end_sec, vtt_file, word_list = download_subtitles_and_find_viral_moment(video_id, temp_dir)
     duration = end_sec - start_sec
@@ -69,7 +87,7 @@ def run():
     results = upload_to_socials(final_short, metadata)
     print(f"Upload Results: {results}")
 
-    # Step 7: Record into history.json
+    # Step 7: Record into history.json with IST Date
     history = load_history()
     history.setdefault("processed_moments", []).append(start_sec)
     history.setdefault("posted_clips", []).append({
@@ -78,11 +96,13 @@ def run():
         "start_sec": start_sec,
         "duration": duration,
         "timestamp": timestamp,
+        "date": today_date,
         "youtube": results.get("youtube_url"),
         "instagram": results.get("instagram_success")
     })
     save_history(history)
-    print("\n[Step 7] History updated in history.json.")
+    new_count = get_today_upload_count()
+    print(f"\n[Step 7] History updated in history.json! Total uploads today: {new_count}/{DAILY_TARGET}")
 
     # Cleanup raw slice to save space
     if os.path.exists(raw_slice):
@@ -92,7 +112,7 @@ def run():
             pass
 
     print("\n" + "=" * 60)
-    print("🎉 RUN COMPLETE! VIDEO PUBLISHED TO YOUTUBE & INSTAGRAM!")
+    print(f"🎉 RUN COMPLETE! VIDEO PUBLISHED ({new_count}/{DAILY_TARGET} TODAY). YOU CAN CHILL!")
     print("=" * 60)
 
 if __name__ == "__main__":

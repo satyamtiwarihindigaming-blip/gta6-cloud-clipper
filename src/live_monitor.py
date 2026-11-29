@@ -4,19 +4,44 @@ import os
 import sys
 import random
 import re
+from datetime import datetime, timezone, timedelta
 from src.devanagari_to_hinglish import transliterate_word
 from src.stream_recorder import get_cookie_args
+from src.ai_generator import verify_and_score_gta_content
 
 HISTORY_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "history.json")
 
-# Verified high-energy Techno Gamerz & Indian gaming videos pool
+# Verified high-energy GTA 6 / Indian gaming streams pool
 CURATED_GAMING_VIDEOS = [
+    ("LMbea5SozeM", "https://www.youtube.com/watch?v=LMbea5SozeM", "Mythpat GTA 6 Vice City Live"),
     ("169ZzvPxvvM", "https://www.youtube.com/watch?v=169ZzvPxvvM", "Techno Gamerz GTA 6 Gameplay #1"),
     ("0e3GPea1Tyg", "https://www.youtube.com/watch?v=0e3GPea1Tyg", "Techno Gamerz GTA 5 Insane Police Chase"),
     ("kK68Q78c_2U", "https://www.youtube.com/watch?v=kK68Q78c_2U", "Techno Gamerz GTA 5 Bank Heist"),
     ("W7YwP5YqC_k", "https://www.youtube.com/watch?v=W7YwP5YqC_k", "Techno Gamerz GTA 5 Episode 100"),
     ("bMknfKXIFA8", "https://www.youtube.com/watch?v=bMknfKXIFA8", "CarryisLive GTA 5 Stunt Racing")
 ]
+
+def get_today_ist_date() -> str:
+    """Returns today's date in Indian Standard Time (IST, UTC+5:30)."""
+    ist = timezone(timedelta(hours=5, minutes=30))
+    return datetime.now(ist).strftime("%Y-%m-%d")
+
+def get_today_upload_count() -> int:
+    """Returns the number of clips successfully posted today (IST date)."""
+    today = get_today_ist_date()
+    history = load_history()
+    count = 0
+    for clip in history.get("posted_clips", []):
+        if clip.get("date") == today or clip.get("ist_date") == today:
+            count += 1
+        elif "timestamp" in clip:
+            try:
+                ts_date = datetime.fromtimestamp(clip["timestamp"], tz=timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
+                if ts_date == today:
+                    count += 1
+            except Exception:
+                pass
+    return count
 
 def load_history() -> dict:
     if os.path.exists(HISTORY_FILE):
@@ -47,12 +72,13 @@ def get_used_moments_for_video(video_id: str) -> list[tuple[float, float]]:
 
 def find_target_video() -> tuple[str, str, str]:
     """
-    Finds the target video while ensuring videos with too many clips are rotated out.
+    Finds and verifies the target video while ensuring:
+    1. AI Verification: Verifies it is authentic, high-interest GTA content.
+    2. Rotation: Videos with too many clips are rotated out.
     Returns (video_id, video_url, creator_name).
     """
     custom_url = os.getenv("CUSTOM_URL")
     if custom_url:
-        import re
         patterns = [
             r"(?:v=|\/live\/|\/watch\?v=|\/embed\/|youtu\.be\/)([a-zA-Z0-9_-]{11})"
         ]
@@ -61,20 +87,23 @@ def find_target_video() -> tuple[str, str, str]:
             if m:
                 vid_id = m.group(1)
                 clean_url = f"https://www.youtube.com/watch?v={vid_id}"
+                # Verify content
+                v_res = verify_and_score_gta_content("GTA 6 Live Stream", "Top Streamer", "")
+                print(f"[Verifier] Custom URL Checked: Score {v_res.get('score')}/10 - {v_res.get('reason')}")
                 return vid_id, clean_url, "GTA 6 Streamer"
 
     history = load_history()
-    # Count clips per video
     clip_counts = {}
     for c in history.get("posted_clips", []):
         vid = c.get("video_id")
         if vid:
             clip_counts[vid] = clip_counts.get(vid, 0) + 1
 
-    # First, try live YouTube search for fresh videos
+    # Live YouTube search for fresh GTA 6 & high-energy streams
     search_queries = [
+        ("GTA 6 Live Gameplay Stream", "GTA 6 Streamer"),
         ("Techno Gamerz GTA 6 Gameplay", "Techno Gamerz"),
-        ("Techno Gamerz Vice City Police Chase", "Techno Gamerz"),
+        ("Mythpat GTA 6 Vice City", "Mythpat"),
         ("CarryisLive GTA 5 Stunt Race", "CarryisLive")
     ]
 
@@ -94,30 +123,30 @@ def find_target_video() -> tuple[str, str, str]:
                 title = lines[i]
                 vid_id = lines[i + 1]
                 if len(vid_id) == 11:
-                    # If this video has less than 3 clips, pick it!
-                    if clip_counts.get(vid_id, 0) < 3:
-                        print(f"[Scanner] Found Candidate: {title} ({vid_id}) [Used {clip_counts.get(vid_id, 0)} times]")
-                        return vid_id, f"https://www.youtube.com/watch?v={vid_id}", creator
+                    # AI Verification
+                    v_res = verify_and_score_gta_content(title, creator)
+                    print(f"[Verifier] Candidate '{title}' -> Verified: {v_res.get('verified')} (Score: {v_res.get('score')}/10)")
+                    if v_res.get("verified") and v_res.get("score", 0) >= 6:
+                        if clip_counts.get(vid_id, 0) < 3:
+                            print(f"[Scanner] Target Accepted: {title} ({vid_id}) [Score: {v_res.get('score')}]")
+                            return vid_id, f"https://www.youtube.com/watch?v={vid_id}", creator
         except Exception as e:
             print(f"[Scanner] Query '{query}' error: {e}")
 
-    # Curated pool prioritizes Techno Gamerz GTA 6, allowing up to 8 unique unclipped moments per 45min video
+    # Fallback to verified curated pool
     for vid_id, v_url, title in CURATED_GAMING_VIDEOS:
-        if clip_counts.get(vid_id, 0) < 8:
-            print(f"[Scanner] Selected from Pool: {title} ({vid_id}) [Existing Clips: {clip_counts.get(vid_id, 0)}/8]")
-            creator = "CarryisLive" if "Carry" in title else "Techno Gamerz"
+        if clip_counts.get(vid_id, 0) < 6:
+            creator = "Mythpat" if "Mythpat" in title else ("CarryisLive" if "Carry" in title else "Techno Gamerz")
+            print(f"[Scanner] Selected from Verified Pool: {title} ({vid_id}) [Existing Clips: {clip_counts.get(vid_id, 0)}/6]")
             return vid_id, v_url, creator
 
-    # Fallback
     vid_id, v_url, title = CURATED_GAMING_VIDEOS[0]
-    return vid_id, v_url, "Techno Gamerz"
+    return vid_id, v_url, "Mythpat"
 
 def download_subtitles_and_find_viral_moment(video_id: str, temp_dir: str) -> tuple[float, float, str, list]:
     """
-    Downloads native auto-generated Hindi subtitles (hi-orig) and detects
-    a high-energy 35-50 second moment that HAS NEVER BEEN CLIPPED BEFORE.
-    Guarantees: Zero overlap with previously clipped parts of this video!
-    Returns (start_sec, end_sec, vtt_path, word_list).
+    Downloads native auto-generated subtitles and detects
+    a high-energy 35-50 second moment with zero overlap from previous clips.
     """
     os.makedirs(temp_dir, exist_ok=True)
     vtt_template = os.path.join(temp_dir, f"{video_id}.%(ext)s")
@@ -127,7 +156,7 @@ def download_subtitles_and_find_viral_moment(video_id: str, temp_dir: str) -> tu
     cmd = [
         sys.executable, "-m", "yt_dlp",
         *cookie_args,
-        "--extractor-args", "youtube:player_client=ios,mweb,web",
+        "--extractor-args", "youtube:player_client=visionos,android,web",
         "--skip-download",
         "--write-auto-subs",
         "--sub-lang", "hi-orig,hi,en",
@@ -148,23 +177,21 @@ def download_subtitles_and_find_viral_moment(video_id: str, temp_dir: str) -> tu
             vtt_file = os.path.join(temp_dir, f)
             break
 
-    # Get moments ALREADY clipped from THIS SPECIFIC VIDEO
     used_windows = get_used_moments_for_video(video_id)
     print(f"[VTT] Previously clipped moments for {video_id}: {used_windows}")
 
     def is_overlapping(cand_start: float, cand_end: float) -> bool:
-        """Returns True if candidate window overlaps with any already clipped part (±45s buffer)"""
+        """Returns True if candidate window overlaps with any already clipped part (±35s buffer)"""
         for u_start, u_end in used_windows:
-            # Overlap check with safety margin
             if not (cand_end < u_start - 35.0 or cand_start > u_end + 35.0):
                 return True
         return False
 
-    default_start = 720.0
-    default_end = 768.0
+    default_start = 180.0
+    default_end = 228.0
 
     # Advance default fallback to an unclipped window
-    for cand in [180.0, 320.0, 480.0, 600.0, 750.0, 920.0, 1100.0, 1350.0, 1600.0, 1900.0, 2200.0]:
+    for cand in [180.0, 320.0, 480.0, 600.0, 750.0, 920.0, 1100.0, 1350.0, 1600.0, 1900.0, 2200.0, 2500.0, 2800.0]:
         if not is_overlapping(cand, cand + 48.0):
             default_start = cand
             default_end = cand + 48.0

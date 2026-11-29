@@ -24,7 +24,6 @@ def call_gemini_api(prompt: str) -> str:
     """Calls Google AI Studio Gemini REST API (gemini-2.5-flash with gemini-1.5-flash fallback)."""
     api_key = get_gemini_api_key()
     if not api_key:
-        print("[AI Generator] Note: GEMINI_API_KEY not configured. Using dynamic algorithmic fallback.")
         return ""
 
     for model in ["gemini-2.5-flash", "gemini-1.5-flash"]:
@@ -32,7 +31,7 @@ def call_gemini_api(prompt: str) -> str:
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.85,
+                "temperature": 0.7,
                 "maxOutputTokens": 600
             }
         }
@@ -51,6 +50,56 @@ def call_gemini_api(prompt: str) -> str:
             print(f"[AI Generator] Gemini model {model} attempt note: {e}")
 
     return ""
+
+def verify_and_score_gta_content(title: str, creator_name: str, sample_text: str = "") -> dict:
+    """
+    Strict AI verification of GTA 6 / GTA missions & high-interest moments.
+    Ensures:
+    1. Video is authentic GTA content (missions, high-energy gameplay, vice city, legit streamer gameplay).
+    2. Rejects low-effort, static, or fake clickbait.
+    3. Scores entertainment/virality rating from 1 to 10.
+    """
+    prompt = f"""You are a content authenticity and virality verifier for GTA 6 and top gaming highlights.
+Evaluate this video candidate:
+- Title: {title}
+- Creator / Streamer: {creator_name}
+- Context / Speech: {sample_text[:400] if sample_text else "Gameplay broadcast"}
+
+Task:
+1. Verify if this is genuine, exciting GTA gameplay / mission / stream highlight (or top Indian creator GTA stream like Techno Gamerz, Mythpat, CarryisLive).
+2. Rate virality and entertainment interest on a scale from 1 to 10 (10 = insane stunt, mission climax, crazy police chase, funny reaction).
+3. If it is boring, pure clickbait with no gameplay, or fake thumbnail scam, mark verified: false.
+
+Respond ONLY with valid JSON:
+{{
+  "verified": true,
+  "score": 8,
+  "theme": "Police Chase Climax",
+  "reason": "High speed chase with funny commentary"
+}}"""
+
+    raw = call_gemini_api(prompt)
+    if raw:
+        try:
+            clean = re.sub(r'```json\s*', '', raw)
+            clean = re.sub(r'```\s*', '', clean).strip()
+            res = json.loads(clean)
+            if "verified" in res and "score" in res:
+                return res
+        except Exception:
+            pass
+
+    # Algorithmic fallback: Check for proven high-energy keywords
+    t_lower = title.lower()
+    keywords = ["gta", "vice city", "chase", "mission", "heist", "police", "escape", "stunt", "techno", "mythpat", "carry"]
+    matches = sum(1 for k in keywords if k in t_lower)
+    score = min(6 + matches, 9)
+    return {
+        "verified": matches >= 1,
+        "score": score,
+        "theme": "Action Gameplay",
+        "reason": f"Matched {matches} high-energy GTA keywords"
+    }
 
 def generate_dual_metadata(
     creator_name: str = "Techno Gamerz",
@@ -124,7 +173,7 @@ Output ONLY valid JSON without markdown fences:
         try:
             parsed = json.loads(clean_json)
             if "yt_title" in parsed and "ig_caption" in parsed:
-                print(f"[AI Generator] ✅ Google AI Studio (Gemini) generated dynamic viral metadata!")
+                print(f"[AI Generator] Google AI Studio (Gemini) generated dynamic viral metadata!")
                 print(f"[AI Generator] YouTube: {parsed['yt_title']}")
                 return parsed
         except Exception as e:
@@ -138,6 +187,11 @@ Output ONLY valid JSON without markdown fences:
         yt_desc = f"CarryisLive attempts the wildest stunts and police chases in GTA! Timestamp: {moment_tag}.\n\nLike & SUBSCRIBE for daily high-energy stream highlights!\n\n#shorts #carryminati #carryislive #gta5 #gta #gaming #viral #ytshorts"
         yt_tags = ["shorts", "carryminati", "carryislive", "gta5", "gta", "gaming", "viral"]
         ig_caption = f"CARRY CRAZIEST ESCAPE AT {moment_tag}! 💀🔥\n\nWhen CarryisLive takes on the cops in GTA... pure comedy! 😂🎮\n\nFollow @grow10z for daily clips!\n\n#carryminati #carryislive #gta #gamingreels #viralreels #explorepage"
+    elif "mythpat" in c_lower:
+        yt_title = f"MYTHPAT UNREAL GTA 6 MOMENT AT {moment_tag}! 😱🔥 #shorts"
+        yt_desc = f"Mythpat experiences peak GTA 6 Vice City action at {moment_tag}!\n\nSubscribe for daily clips!\n\n#shorts #mythpat #gta6 #gaming #viral"
+        yt_tags = ["shorts", "mythpat", "gta6", "gaming", "viral"]
+        ig_caption = f"MYTHPAT GTA 6 REACTION AT {moment_tag}! 😱🔥\n\nBro was completely speechless! Follow @grow10z for daily moments!\n\n#gta6 #mythpat #gaming #viralreels"
     else:
         yt_title = f"{creator_name.upper()} INSANE GTA 6 CHASE AT {moment_tag}! 🏎️💨 #shorts"
         yt_desc = f"{creator_name} gets caught in an insane Vice City chase at {moment_tag}! 🚨🎮\n\nWatch the full 60FPS action! Like & SUBSCRIBE for daily Indian gaming stream moments!\n\n#shorts #technogamerz #gta6 #gaming #ytshorts #vicecity #viral"
