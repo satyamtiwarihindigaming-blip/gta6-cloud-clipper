@@ -2,12 +2,11 @@ name: 24/7 Autonomous GTA 6 & Techno Gamerz Cloud Clipper
 
 on:
   schedule:
-    # 4 times daily at peak Indian gaming hours (IST):
-    # 04:30 UTC = 10:00 AM IST
-    # 08:30 UTC = 02:00 PM IST
-    # 12:30 UTC = 06:00 PM IST
-    # 16:30 UTC = 10:00 PM IST
-    - cron: '30 4,8,12,16 * * *'
+    # 3 Peak Indian Gaming Slots Daily (IST):
+    # 1. 10:00 AM IST (04:30 UTC) - Morning Gaming Audience
+    # 2. 03:00 PM IST (09:30 UTC) - Afternoon Peak
+    # 3. 08:00 PM IST (14:30 UTC) - Evening Prime Time Rush
+    - cron: '30 4,9,14 * * *'
   workflow_dispatch:
     inputs:
       custom_url:
