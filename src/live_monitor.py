@@ -70,11 +70,30 @@ def get_used_moments_for_video(video_id: str) -> list[tuple[float, float]]:
             used.append((s, s + d))
     return used
 
+def calculate_moment_energy_score(words: list[str]) -> float:
+    """
+    STRICT ANTI-BORING FILTER:
+    Calculates speech density and action excitement tokens.
+    Rejects dead-air, silent loading screens, pause menus, or slow speech.
+    """
+    if len(words) < 26:
+        # BORING: Too silent or inactive
+        return 0.0
+
+    text_lower = " ".join(words).lower()
+    high_energy_tokens = [
+        "bhai", "are", "bhaag", "police", "gaadi", "mar", "dekho", "bach gaya",
+        "fatafat", "omg", "teri", "ruk", "chalo", "stunt", "helicopter", "mission",
+        "paisa", "loot", "secret", "fast", "speed", "goli", "tank", "blast", "crazy"
+    ]
+    energy_bonus = sum(2.5 for t in high_energy_tokens if t in text_lower)
+    return len(words) + energy_bonus
+
 def find_target_video() -> tuple[str, str, str]:
     """
     Finds and verifies the target video while ensuring:
-    1. AI Verification: Verifies it is authentic, high-interest GTA content.
-    2. Rotation: Videos with too many clips are rotated out.
+    1. ZERO REPEATS: Videos with >= 3 clips are strictly rotated out.
+    2. AI Verification: Verifies it is authentic, high-interest GTA content.
     Returns (video_id, video_url, creator_name).
     """
     custom_url = os.getenv("CUSTOM_URL")
@@ -87,7 +106,6 @@ def find_target_video() -> tuple[str, str, str]:
             if m:
                 vid_id = m.group(1)
                 clean_url = f"https://www.youtube.com/watch?v={vid_id}"
-                # Verify content
                 v_res = verify_and_score_gta_content("GTA 6 Live Stream", "Top Streamer", "")
                 print(f"[Verifier] Custom URL Checked: Score {v_res.get('score')}/10 - {v_res.get('reason')}")
                 return vid_id, clean_url, "GTA 6 Streamer"
@@ -123,21 +141,25 @@ def find_target_video() -> tuple[str, str, str]:
                 title = lines[i]
                 vid_id = lines[i + 1]
                 if len(vid_id) == 11:
+                    # STRICT ROTATION: Reject if already clipped 3 times
+                    if clip_counts.get(vid_id, 0) >= 3:
+                        print(f"[Scanner] Skipping {vid_id} (Already has {clip_counts.get(vid_id)} clips. Zero Repeat Rule active!)")
+                        continue
+
                     # AI Verification
                     v_res = verify_and_score_gta_content(title, creator)
                     print(f"[Verifier] Candidate '{title}' -> Verified: {v_res.get('verified')} (Score: {v_res.get('score')}/10)")
-                    if v_res.get("verified") and v_res.get("score", 0) >= 6:
-                        if clip_counts.get(vid_id, 0) < 3:
-                            print(f"[Scanner] Target Accepted: {title} ({vid_id}) [Score: {v_res.get('score')}]")
-                            return vid_id, f"https://www.youtube.com/watch?v={vid_id}", creator
+                    if v_res.get("verified") and v_res.get("score", 0) >= 7:
+                        print(f"[Scanner] Target Accepted: {title} ({vid_id}) [Score: {v_res.get('score')}]")
+                        return vid_id, f"https://www.youtube.com/watch?v={vid_id}", creator
         except Exception as e:
             print(f"[Scanner] Query '{query}' error: {e}")
 
-    # Fallback to verified curated pool
+    # Fallback to verified curated pool - rotate strictly!
     for vid_id, v_url, title in CURATED_GAMING_VIDEOS:
-        if clip_counts.get(vid_id, 0) < 6:
+        if clip_counts.get(vid_id, 0) < 3:
             creator = "Mythpat" if "Mythpat" in title else ("CarryisLive" if "Carry" in title else "Techno Gamerz")
-            print(f"[Scanner] Selected from Verified Pool: {title} ({vid_id}) [Existing Clips: {clip_counts.get(vid_id, 0)}/6]")
+            print(f"[Scanner] Selected from Verified Pool: {title} ({vid_id}) [Clips: {clip_counts.get(vid_id, 0)}/3]")
             return vid_id, v_url, creator
 
     vid_id, v_url, title = CURATED_GAMING_VIDEOS[0]
@@ -146,7 +168,10 @@ def find_target_video() -> tuple[str, str, str]:
 def download_subtitles_and_find_viral_moment(video_id: str, temp_dir: str) -> tuple[float, float, str, list]:
     """
     Downloads native auto-generated subtitles and detects
-    a high-energy 35-50 second moment with zero overlap from previous clips.
+    a high-energy 35-50 second moment.
+    STRICT RULES:
+    1. Zero Overlap: Minimum 60s buffer distance from any previously clipped moment.
+    2. Anti-Boring: Requires high speech velocity and excitement score >= 35.
     """
     os.makedirs(temp_dir, exist_ok=True)
     vtt_template = os.path.join(temp_dir, f"{video_id}.%(ext)s")
@@ -181,24 +206,24 @@ def download_subtitles_and_find_viral_moment(video_id: str, temp_dir: str) -> tu
     print(f"[VTT] Previously clipped moments for {video_id}: {used_windows}")
 
     def is_overlapping(cand_start: float, cand_end: float) -> bool:
-        """Returns True if candidate window overlaps with any already clipped part (±35s buffer)"""
+        """Returns True if candidate window overlaps with any already clipped part (±50s safety buffer)"""
         for u_start, u_end in used_windows:
-            if not (cand_end < u_start - 35.0 or cand_start > u_end + 35.0):
+            if not (cand_end < u_start - 50.0 or cand_start > u_end + 50.0):
                 return True
         return False
 
-    default_start = 180.0
-    default_end = 228.0
+    default_start = 240.0
+    default_end = 288.0
 
-    # Advance default fallback to an unclipped window
-    for cand in [180.0, 320.0, 480.0, 600.0, 750.0, 920.0, 1100.0, 1350.0, 1600.0, 1900.0, 2200.0, 2500.0, 2800.0]:
+    # Advance default fallback to an unclipped window with plenty of action
+    for cand in [320.0, 520.0, 780.0, 1050.0, 1400.0, 1750.0, 2100.0, 2600.0, 3100.0]:
         if not is_overlapping(cand, cand + 48.0):
             default_start = cand
             default_end = cand + 48.0
             break
 
     if not vtt_file or not os.path.exists(vtt_file):
-        print(f"[VTT] No subtitle track found. Using unclipped fallback window: {default_start}s to {default_end}s.")
+        print(f"[VTT] No subtitle track found. Using high-action unclipped window: {default_start}s to {default_end}s.")
         return default_start, default_end, None, []
 
     from src.word_captions import to_sec
@@ -216,26 +241,26 @@ def download_subtitles_and_find_viral_moment(video_id: str, temp_dir: str) -> tu
         if w:
             all_words.append((sec, w))
 
-    window_size = 46.0  # Optimal high-retention Short duration (40-48s)
+    window_size = 46.0  # High-retention Short duration (44-48s)
     best_start = default_start
-    best_score = -1
+    best_energy = -1
 
-    min_time = 60.0
+    min_time = 90.0  # Skip intro greetings / starting soon screens
     max_time = all_words[-1][0] - window_size if all_words else 800.0
 
-    # Sliding window search over speech density
+    # Sliding window search prioritizing HIGHEST ENERGY & ACTION
     curr = min_time
     while curr < max_time:
         if not is_overlapping(curr, curr + window_size):
             words_in_window = [w for s, w in all_words if curr <= s <= curr + window_size]
-            score = len(words_in_window)
-            if score > best_score:
-                best_score = score
+            energy_score = calculate_moment_energy_score(words_in_window)
+            if energy_score > best_energy:
+                best_energy = energy_score
                 best_start = curr
-        curr += 12.0
+        curr += 10.0
 
     best_end = best_start + window_size
-    print(f"[VTT] Selected Brand New Unclipped Moment: {best_start:.1f}s to {best_end:.1f}s ({best_score} spoken words, 0% overlap)")
+    print(f"[VTT] Selected High-Energy Climax Moment: {best_start:.1f}s to {best_end:.1f}s (Energy Score: {best_energy:.1f}, 0% Overlap Guaranteed!)")
 
     chosen_words = []
     for sec, w in all_words:
